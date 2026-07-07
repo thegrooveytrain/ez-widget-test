@@ -115,6 +115,19 @@
     cursor: pointer;
   }
   #ez-chat-send:disabled { opacity: 0.5; cursor: default; }
+
+  #ez-chat-email-bar {
+    text-align: center;
+    padding: 6px 10px;
+    border-top: 1px solid #eee;
+    background: #faf9f7;
+  }
+  #ez-chat-email-link {
+    font-size: 12px;
+    color: #666;
+    text-decoration: none;
+  }
+  #ez-chat-email-link:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -137,6 +150,9 @@
       <div class="ez-msg assistant">
         <div class="bubble">Hi! Ask me about our designs, fabrics, or product range.</div>
       </div>
+    </div>
+    <div id="ez-chat-email-bar">
+      <a href="#" id="ez-chat-email-link">Email me this conversation</a>
     </div>
     <div id="ez-chat-inputbar">
       <textarea id="ez-chat-input" rows="1" placeholder="Type a question..."></textarea>
@@ -173,7 +189,7 @@
 
   // Point this at your deployed backend. Change this one line if the
   // Render URL ever changes (e.g. after upgrading plans or renaming the service).
-  const EZ_CHAT_API_URL = "https://emilyziz-kb-agent.onrender.com/chat";
+  const EZ_CHAT_BASE_URL = "https://emilyziz-kb-agent.onrender.com";
 
   const bubble = document.getElementById("ez-chat-bubble");
   const win = document.getElementById("ez-chat-window");
@@ -181,6 +197,7 @@
   const messagesEl = document.getElementById("ez-chat-messages");
   const input = document.getElementById("ez-chat-input");
   const sendBtn = document.getElementById("ez-chat-send");
+  const emailLink = document.getElementById("ez-chat-email-link");
 
   let history = []; // {role: "user"|"assistant", content: "..."}
 
@@ -189,6 +206,64 @@
     if (win.classList.contains("open")) input.focus();
   });
   closeBtn.addEventListener("click", () => win.classList.remove("open"));
+
+  // ---------------------------------------------------------------------
+  // Internal team copy: sent automatically once, either when the tab is
+  // hidden/closed or after a period of inactivity — whichever happens
+  // first. Never shown to the visitor, no action required from them.
+  // ---------------------------------------------------------------------
+  let sessionEndSent = false;
+  let inactivityTimer = null;
+  const INACTIVITY_MS = 5 * 60 * 1000; // 5 minutes
+
+  function sendSessionEndBeacon() {
+    if (sessionEndSent || history.length === 0) return;
+    sessionEndSent = true;
+    const payload = JSON.stringify({ history });
+    // sendBeacon is used specifically because it's designed to reliably
+    // deliver a small payload even as the page is being unloaded, which a
+    // normal fetch() call cannot guarantee (the browser may cancel it).
+    const blob = new Blob([payload], { type: "application/json" });
+    navigator.sendBeacon(EZ_CHAT_BASE_URL + "/session_end", blob);
+  }
+
+  function resetInactivityTimer() {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
+    inactivityTimer = setTimeout(sendSessionEndBeacon, INACTIVITY_MS);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") sendSessionEndBeacon();
+  });
+
+  // ---------------------------------------------------------------------
+  // Visitor-facing "email me this conversation" — explicit click only.
+  // ---------------------------------------------------------------------
+  emailLink.addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (history.length === 0) {
+      addMessage("assistant", "Ask a question first, then I can email you the conversation.");
+      return;
+    }
+    const email = window.prompt("What email address should this go to?");
+    if (!email) return;
+
+    try {
+      const resp = await fetch(EZ_CHAT_BASE_URL + "/email_transcript", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, history })
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        addMessage("assistant", data.error || "Couldn't send that email. Please try again.");
+        return;
+      }
+      addMessage("assistant", `Sent! Check ${email} for a copy of this conversation.`);
+    } catch (err) {
+      addMessage("assistant", "Couldn't reach the assistant to send that email. Please try again in a moment.");
+    }
+  });
 
   function addMessage(role, text, sources) {
     const wrap = document.createElement("div");
@@ -239,7 +314,7 @@
     setTyping(true);
 
     try {
-      const resp = await fetch(EZ_CHAT_API_URL, {
+      const resp = await fetch(EZ_CHAT_BASE_URL + "/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question, history })
@@ -257,6 +332,7 @@
       history.push({ role: "assistant", content: data.answer });
       // keep client-side history bounded too
       if (history.length > 16) history = history.slice(-16);
+      resetInactivityTimer();
 
     } catch (err) {
       setTyping(false);
