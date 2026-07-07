@@ -123,7 +123,9 @@
 <p>This page is only for testing the chat widget before it goes anywhere near the live site. Click the round button in the bottom-right corner to open it.</p>
 
 <!-- ================= Chat widget markup ================= -->
-<div id="ez-chat-root">
+<!-- display:none by default so there's no flash of the bubble before the
+     reveal-gate script runs; the script itself controls showing it. -->
+<div id="ez-chat-root" style="display:none">
   <div id="ez-chat-bubble" title="Chat with us">💬</div>
 
   <div id="ez-chat-window">
@@ -145,6 +147,30 @@
 
 <script>
 (function() {
+  // --- Soft-launch gate -----------------------------------------------
+  // While testing on the live site, the widget only reveals itself if a
+  // secret URL parameter is present (e.g. https://emilyziz.com/?ez_preview=letmein).
+  // Visiting once with that link remembers the reveal in this browser via
+  // localStorage, so testers don't need to keep adding it to every page.
+  //
+  // TO GO FULLY PUBLIC LATER: delete this whole "Soft-launch gate" block
+  // (down to the closing "// --- end soft-launch gate" line below) and the
+  // widget will show for everyone with no other changes needed.
+  const EZ_PREVIEW_KEY = "letmein";       // change this to whatever phrase you want testers to use
+  const EZ_PREVIEW_STORAGE = "ez_chat_preview_unlocked";
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("ez_preview") === EZ_PREVIEW_KEY) {
+    localStorage.setItem(EZ_PREVIEW_STORAGE, "1");
+  }
+  const isRevealed = localStorage.getItem(EZ_PREVIEW_STORAGE) === "1";
+  if (!isRevealed) {
+    document.getElementById("ez-chat-root").style.display = "none";
+    return; // stop here entirely — bubble is never shown, no API calls possible
+  }
+  document.getElementById("ez-chat-root").style.display = "";
+  // --- end soft-launch gate --------------------------------------------
+
   // Point this at your deployed backend. Change this one line if the
   // Render URL ever changes (e.g. after upgrading plans or renaming the service).
   const EZ_CHAT_API_URL = "https://emilyziz-kb-agent.onrender.com/chat";
