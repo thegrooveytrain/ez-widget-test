@@ -18,6 +18,10 @@
   h1 { font-weight: 500; }
 
   /* ---------- Chat widget styles ---------- */
+  :root {
+    --ez-brand: #E21D4A;      /* Emily Ziz brand colour */
+    --ez-brand-dark: #B8163D; /* darker shade, used for hover states */
+  }
   #ez-chat-bubble {
     position: fixed;
     bottom: 24px;
@@ -25,7 +29,7 @@
     width: 60px;
     height: 60px;
     border-radius: 50%;
-    background: #2a2a2a;
+    background: var(--ez-brand);
     color: #fff;
     display: flex;
     align-items: center;
@@ -58,7 +62,7 @@
   #ez-chat-window.open { display: flex; }
 
   #ez-chat-header {
-    background: #2a2a2a;
+    background: var(--ez-brand);
     color: #fff;
     padding: 14px 16px;
     display: flex;
@@ -85,7 +89,7 @@
     text-align: left;
     white-space: pre-wrap;
   }
-  .ez-msg.user .bubble { background: #2a2a2a; color: #fff; }
+  .ez-msg.user .bubble { background: var(--ez-brand); color: #fff; }
   .ez-msg.assistant .bubble { background: #eee; color: #222; }
   .ez-msg .sources { margin-top: 4px; font-size: 12px; }
   .ez-msg .sources a { color: #666; display: block; text-decoration: none; }
@@ -107,13 +111,14 @@
     resize: none;
   }
   #ez-chat-send {
-    background: #2a2a2a;
+    background: var(--ez-brand);
     color: #fff;
     border: none;
     border-radius: 8px;
     padding: 0 14px;
     cursor: pointer;
   }
+  #ez-chat-send:hover:not(:disabled) { background: var(--ez-brand-dark); }
   #ez-chat-send:disabled { opacity: 0.5; cursor: default; }
 
   #ez-chat-email-bar {
