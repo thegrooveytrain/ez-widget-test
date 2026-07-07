@@ -133,6 +133,54 @@
     text-decoration: none;
   }
   #ez-chat-email-link:hover { text-decoration: underline; }
+
+  #ez-chat-lead-form {
+    padding: 12px 14px;
+    border-top: 1px solid #eee;
+    background: #fff;
+  }
+  .ez-lead-hint {
+    margin: 0 0 8px 0;
+    font-size: 12px;
+    color: #666;
+    line-height: 1.4;
+  }
+  #ez-chat-lead-form input {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 13px;
+    margin-bottom: 8px;
+  }
+  #ez-chat-lead-form input:focus {
+    outline: none;
+    border-color: var(--ez-brand);
+  }
+  .ez-lead-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .ez-lead-actions button {
+    border: none;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  #ez-lead-cancel {
+    background: #eee;
+    color: #444;
+  }
+  #ez-lead-submit {
+    background: var(--ez-brand);
+    color: #fff;
+  }
+  #ez-lead-submit:hover { background: var(--ez-brand-dark); }
+  #ez-lead-submit:disabled { opacity: 0.5; cursor: default; }
 </style>
 </head>
 <body>
@@ -158,6 +206,16 @@
     </div>
     <div id="ez-chat-email-bar">
       <a href="#" id="ez-chat-email-link">Email me this conversation</a>
+    </div>
+    <div id="ez-chat-lead-form" style="display:none">
+      <p class="ez-lead-hint">We'll send a copy to your email. Leave your name and number too if you'd like us to follow up.</p>
+      <input type="text" id="ez-lead-name" placeholder="Name (optional)">
+      <input type="email" id="ez-lead-email" placeholder="Email" required>
+      <input type="tel" id="ez-lead-phone" placeholder="Phone (optional)">
+      <div class="ez-lead-actions">
+        <button type="button" id="ez-lead-cancel">Cancel</button>
+        <button type="button" id="ez-lead-submit">Send</button>
+      </div>
     </div>
     <div id="ez-chat-inputbar">
       <textarea id="ez-chat-input" rows="1" placeholder="Type a question..."></textarea>
@@ -203,6 +261,12 @@
   const input = document.getElementById("ez-chat-input");
   const sendBtn = document.getElementById("ez-chat-send");
   const emailLink = document.getElementById("ez-chat-email-link");
+  const leadForm = document.getElementById("ez-chat-lead-form");
+  const leadName = document.getElementById("ez-lead-name");
+  const leadEmail = document.getElementById("ez-lead-email");
+  const leadPhone = document.getElementById("ez-lead-phone");
+  const leadCancel = document.getElementById("ez-lead-cancel");
+  const leadSubmit = document.getElementById("ez-lead-submit");
 
   let history = []; // {role: "user"|"assistant", content: "..."}
 
@@ -242,31 +306,56 @@
   });
 
   // ---------------------------------------------------------------------
-  // Visitor-facing "email me this conversation" — explicit click only.
+  // Visitor-facing "email me this conversation" / "leave your details" —
+  // one inline form, explicit submit only. Replaces a plain window.prompt()
+  // with something that actually matches the widget's own styling, and
+  // doubles as lead capture: submitting sends the visitor their own copy
+  // AND notifies the internal team (with name/phone if given) so someone
+  // can follow up and create a Zoho Lead record manually.
   // ---------------------------------------------------------------------
-  emailLink.addEventListener("click", async (e) => {
+  emailLink.addEventListener("click", (e) => {
     e.preventDefault();
     if (history.length === 0) {
       addMessage("assistant", "Ask a question first, then I can email you the conversation.");
       return;
     }
-    const email = window.prompt("What email address should this go to?");
-    if (!email) return;
+    leadForm.style.display = leadForm.style.display === "none" ? "block" : "none";
+    if (leadForm.style.display === "block") leadEmail.focus();
+  });
 
+  leadCancel.addEventListener("click", () => {
+    leadForm.style.display = "none";
+  });
+
+  leadSubmit.addEventListener("click", async () => {
+    const name = leadName.value.trim();
+    const email = leadEmail.value.trim();
+    const phone = leadPhone.value.trim();
+
+    if (!email || !email.includes("@")) {
+      leadEmail.focus();
+      return;
+    }
+
+    leadSubmit.disabled = true;
     try {
-      const resp = await fetch(EZ_CHAT_BASE_URL + "/email_transcript", {
+      const resp = await fetch(EZ_CHAT_BASE_URL + "/capture_lead", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, history })
+        body: JSON.stringify({ name, email, phone, history })
       });
       const data = await resp.json();
       if (!resp.ok) {
-        addMessage("assistant", data.error || "Couldn't send that email. Please try again.");
+        addMessage("assistant", data.error || "Couldn't send that. Please try again.");
         return;
       }
-      addMessage("assistant", `Sent! Check ${email} for a copy of this conversation.`);
+      leadForm.style.display = "none";
+      leadName.value = ""; leadEmail.value = ""; leadPhone.value = "";
+      addMessage("assistant", `Thanks! Sent a copy to ${email} — we'll be in touch if you left your number.`);
     } catch (err) {
-      addMessage("assistant", "Couldn't reach the assistant to send that email. Please try again in a moment.");
+      addMessage("assistant", "Couldn't reach the assistant to send that. Please try again in a moment.");
+    } finally {
+      leadSubmit.disabled = false;
     }
   });
 
