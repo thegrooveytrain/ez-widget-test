@@ -1,8 +1,14 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<title>Emily Ziz — Private Chat Widget Test</title>
+<!-- ============================================================
+     Emily Ziz Chat Widget — Joomla embed snippet (v3: adds conversation
+     persistence — chat survives page navigation, new tabs/windows on the
+     same domain, and browser restarts, via localStorage with a 24-hour
+     TTL. Also includes the v2 proactive 25-second prompt.)
+     ============================================================
+     This is the version currently live in the T4 "Emily Ziz Chat Widget"
+     custom module (Topbar position). Paste this whole block in to replace
+     the existing content when updating.
+     ============================================================ -->
+
 <style>
   /* This page is just a stand-in for a real website page during private
      testing. The widget itself (the floating button + chat window) is
@@ -182,13 +188,7 @@
   #ez-lead-submit:hover { background: var(--ez-brand-dark); }
   #ez-lead-submit:disabled { opacity: 0.5; cursor: default; }
 </style>
-</head>
-<body>
 
-<h1>Emily Ziz — Private Widget Test Page</h1>
-<p>This page is only for testing the chat widget before it goes anywhere near the live site. Click the round button in the bottom-right corner to open it.</p>
-
-<!-- ================= Chat widget markup ================= -->
 <!-- display:none by default so there's no flash of the bubble before the
      reveal-gate script runs; the script itself controls showing it. -->
 <div id="ez-chat-root" style="display:none">
@@ -268,13 +268,93 @@
   const leadCancel = document.getElementById("ez-lead-cancel");
   const leadSubmit = document.getElementById("ez-lead-submit");
 
-  let history = []; // {role: "user"|"assistant", content: "..."}
+  let history = []; // {role: "user"|"assistant", content: "..."} — sent to the backend for context
+  let displayedMessages = []; // {role, text, sources} — mirrors everything shown on screen; persisted below
+
+  // ---------------------------------------------------------------------
+  // Conversation persistence: keep the chat intact across page navigations,
+  // new tabs/windows on the same domain, and even a full browser restart —
+  // not just while the visitor stays on one page. Uses localStorage (shared
+  // across the whole origin, unlike sessionStorage which is per-tab) with a
+  // time-to-live so a stale conversation doesn't resurface weeks later.
+  // ---------------------------------------------------------------------
+  const EZ_CHAT_HISTORY_KEY = "ez_chat_history_v1";
+  const EZ_CHAT_HISTORY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours — change this to adjust how long a conversation is remembered
+
+  function loadPersistedChat() {
+    try {
+      const raw = localStorage.getItem(EZ_CHAT_HISTORY_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.messages) || !parsed.messages.length) return null;
+      if (Date.now() - (parsed.savedAt || 0) > EZ_CHAT_HISTORY_TTL_MS) {
+        localStorage.removeItem(EZ_CHAT_HISTORY_KEY);
+        return null;
+      }
+      return parsed;
+    } catch (e) {
+      return null; // corrupt or blocked storage — start fresh rather than break the widget
+    }
+  }
+
+  function persistChat() {
+    try {
+      localStorage.setItem(EZ_CHAT_HISTORY_KEY, JSON.stringify({
+        messages: displayedMessages,
+        apiHistory: history,
+        savedAt: Date.now()
+      }));
+    } catch (e) {
+      // storage full or blocked (e.g. private browsing) — chat still works, just won't persist
+    }
+  }
+
+  // Restore an in-progress conversation, if one exists and hasn't expired.
+  const ezPersisted = loadPersistedChat();
+  if (ezPersisted) {
+    messagesEl.innerHTML = ""; // clear the default static greeting — real history replaces it
+    displayedMessages = ezPersisted.messages;
+    history = Array.isArray(ezPersisted.apiHistory) ? ezPersisted.apiHistory : [];
+    displayedMessages.forEach(m => renderMessage(m.role, m.text, m.sources));
+  }
 
   bubble.addEventListener("click", () => {
     win.classList.toggle("open");
     if (win.classList.contains("open")) input.focus();
   });
   closeBtn.addEventListener("click", () => win.classList.remove("open"));
+
+  // ---------------------------------------------------------------------
+  // Proactive prompt: after ~25 seconds of total time on the site (tracked
+  // across page navigations via sessionStorage, not just one page), open
+  // the chat window on its own and show an inviting greeting — but only
+  // once per visit, and only if the visitor hasn't already engaged with
+  // the widget themselves in the meantime.
+  // ---------------------------------------------------------------------
+  const EZ_PROACTIVE_DELAY_MS = 25 * 1000; // 25 seconds — change this to adjust the timing
+  const EZ_VISIT_START_KEY = "ez_chat_visit_start";
+  const EZ_PROACTIVE_SHOWN_KEY = "ez_chat_proactive_shown";
+
+  if (!sessionStorage.getItem(EZ_PROACTIVE_SHOWN_KEY)) {
+    let visitStart = sessionStorage.getItem(EZ_VISIT_START_KEY);
+    if (!visitStart) {
+      visitStart = Date.now().toString();
+      sessionStorage.setItem(EZ_VISIT_START_KEY, visitStart);
+    }
+    const elapsed = Date.now() - parseInt(visitStart, 10);
+    const remaining = Math.max(0, EZ_PROACTIVE_DELAY_MS - elapsed);
+
+    setTimeout(() => {
+      // Don't interrupt if they've already opened the chat or asked something themselves.
+      if (win.classList.contains("open") || history.length > 0) {
+        sessionStorage.setItem(EZ_PROACTIVE_SHOWN_KEY, "1");
+        return;
+      }
+      sessionStorage.setItem(EZ_PROACTIVE_SHOWN_KEY, "1");
+      win.classList.add("open");
+      addMessage("assistant", "Still browsing? Happy to help if you've got questions about our designs, fabrics, or product range — just ask.");
+    }, remaining);
+  }
 
   // ---------------------------------------------------------------------
   // Internal team copy: sent automatically once, either when the tab is
@@ -359,7 +439,7 @@
     }
   });
 
-  function addMessage(role, text, sources) {
+  function renderMessage(role, text, sources) {
     const wrap = document.createElement("div");
     wrap.className = "ez-msg " + role;
     const bubbleEl = document.createElement("div");
@@ -382,6 +462,12 @@
     }
     messagesEl.appendChild(wrap);
     messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function addMessage(role, text, sources) {
+    renderMessage(role, text, sources);
+    displayedMessages.push({ role, text, sources: sources || null });
+    persistChat();
   }
 
   function setTyping(on) {
@@ -445,6 +531,3 @@
   });
 })();
 </script>
-
-</body>
-</html>
